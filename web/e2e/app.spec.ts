@@ -40,6 +40,28 @@ test('only same-origin requests: no Scalar CDN, fonts or telemetry', async ({ pa
   expect([...hosts]).toEqual(['127.0.0.1:4173'])
 })
 
+test('an entered token survives a reload until its JWT expires', async ({ page }) => {
+  const jwt = (exp: number) => `x.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.s`
+  const now = Math.floor(Date.now() / 1000)
+  const stored = () => page.evaluate(() => localStorage.getItem('scalar-reference-auth-alpha') ?? '')
+  await page.goto('/')
+  const token = page.getByPlaceholder('Token', { exact: true }).first()
+  await token.fill(jwt(now + 3600))
+  await expect.poll(stored).toContain('x.') // Scalar writes debounced
+  await page.reload()
+  await expect(token).toHaveValue(/^x\./)
+
+  // Expired: blanked before Scalar reads it.
+  const expired = jwt(now - 60)
+  await page.evaluate((v) => {
+    const k = 'scalar-reference-auth-alpha'
+    localStorage.setItem(k, localStorage.getItem(k)!.replace(/x\.[\w-]+\.s/, v))
+  }, expired)
+  await page.reload()
+  await expect(token).toHaveValue('')
+  expect(await stored()).not.toContain(expired)
+})
+
 test('slug is per source and shows up in the URL hash', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByText('🟢 alpha').first()).toBeVisible()
