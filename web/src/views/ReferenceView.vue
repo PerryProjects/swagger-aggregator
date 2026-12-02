@@ -3,7 +3,8 @@ import { computed, defineAsyncComponent, ref, watch } from 'vue'
 import { BASE } from '../base'
 import { useServices } from '../composables/useServices'
 import NavBar from '../components/NavBar.vue'
-import { assignSlugs, compareServices } from '../slug'
+import { ALL_SLUG, assignSlugs, compareServices } from '../slug'
+import { purgeExpiredAuth } from '../scalarAuth'
 
 // Scalar is ~1.5 MB: load it only once there is something to show.
 const ApiReference = defineAsyncComponent(async () => {
@@ -32,15 +33,26 @@ watch(hideOffline, (v) => {
 // name only, so a status flip (title change) does not change the document identity.
 const withSpec = computed(() => services.value.filter((s) => s.specHash).sort(compareServices))
 const slugs = computed(() => assignSlugs(withSpec.value))
-const sources = computed(() =>
-  withSpec.value
+// All specs merged into one document (every route with its security), last so the
+// default document stays the first service. v changes with any spec, like specHash below.
+const combinedVersion = computed(() => {
+  let h = 0
+  for (const s of withSpec.value) for (const c of `${s.name}:${s.specHash}|`) h = (h * 31 + c.charCodeAt(0)) | 0
+  return (h >>> 0).toString(36)
+})
+const sources = computed(() => [
+  ...withSpec.value
     .filter((s) => !(hideOffline.value && s.status === 'down'))
     .map((s) => ({
       title: `${s.status === 'up' ? '🟢' : '🔴'} ${s.group ? `${s.group} / ` : ''}${s.name}`,
       slug: slugs.value.get(s.name) ?? s.name,
       // specHash busts the cache and makes Scalar refetch when the spec changes
       url: `${BASE}api/services/${encodeURIComponent(s.name)}/spec?v=${s.specHash}`,
-    })))
+    })),
+  ...(withSpec.value.length > 1
+    ? [{ title: '📚 All APIs', slug: ALL_SLUG, url: `${BASE}api/combined-spec?v=${combinedVersion.value}` }]
+    : []),
+])
 
 // Scalar jumps back to the first document whenever the ordered list of slugs
 // changes, even without a remount. Keying on that list remounts exactly then
@@ -59,7 +71,11 @@ watch(setKey, () => {
 // Offline-friendly: no web fonts from fonts.scalar.com, no telemetry, no hosted "Ask AI" agent.
 // proxyUrl: requests to absolute URLs (a service's server-url) go through our
 // /api/scalar-proxy, which only forwards to registered services (no CORS, no open proxy).
+// persistAuth: entered tokens survive a reload (localStorage, per document) until their JWT `exp`
+// (purged here, before Scalar reads them) or sign-out (useSession). Opaque tokens stay until sign-out.
+purgeExpiredAuth()
 const configuration = computed(() => ({
+  persistAuth: true,
   withDefaultFonts: false,
   telemetry: false,
   agent: { disabled: true },

@@ -139,6 +139,17 @@ func TestSpecEndpoint(t *testing.T) {
 	if c := get("/api/services/api/spec", specRec.Header().Get("ETag")).Code; c != http.StatusNotModified {
 		t.Fatalf("etag revalidation: %d", c)
 	}
+	all := get("/api/combined-spec", "")
+	if all.Code != http.StatusOK || !strings.Contains(all.Body.String(), `"x-tagGroups"`) {
+		t.Fatalf("combined: %d %s", all.Code, all.Body)
+	}
+	if c := get("/api/combined-spec", all.Header().Get("ETag")).Code; c != http.StatusNotModified {
+		t.Fatalf("combined etag revalidation: %d", c)
+	}
+	reg.SetSpec("c1", []byte(`{"openapi":"3.0.1"}`))
+	if c := get("/api/combined-spec", all.Header().Get("ETag")).Code; c != http.StatusOK {
+		t.Fatalf("combined etag must change with a spec: %d", c)
+	}
 	if health := get("/healthz", ""); health.Code != http.StatusOK {
 		t.Fatalf("healthz %d", health.Code)
 	}

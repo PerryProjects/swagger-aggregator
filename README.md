@@ -178,6 +178,7 @@ over the same event stream (a *Live* badge shows that it is connected; otherwise
 |---|---|
 | `GET /api/services` | `[{name,status,lastSeen,specHash,error,group,order}]` |
 | `GET /api/services/{name}/spec` | last known spec as JSON, ETag = spec hash |
+| `GET /api/combined-spec` | all specs merged into one OpenAPI 3.1 document (the *📚 All APIs* entry in the UI), see [All APIs in one document](#all-apis-in-one-document) |
 | `GET /api/events` | SSE: event `services` with the full list on connect and on every change, `: heartbeat` comment every 15s |
 | `GET /auth/users/events` | SSE for admins (`auth=build_in`): event `users` with the full user list on connect and on every change |
 | `ANY /api/proxy/{containerID}/{path...}` | same-origin reverse proxy to that container (used by "Try it", see below) |
@@ -187,6 +188,26 @@ over the same event stream (a *Live* badge shows that it is connected; otherwise
 
 `lastSeen` is the last successful fetch. Changes that only move `lastSeen` do not emit an SSE event.
 YAML specs are accepted and served as JSON.
+
+## All APIs in one document
+
+The last entry of the document switcher, **📚 All APIs** (shown with two or more specs), is every service merged into one
+OpenAPI 3.1 document, also served as a file at `GET /api/combined-spec` (for generators, reviews, audits):
+
+- **Every route under its full public path.** The path of the server URL (`server-url`, e.g. `https://api.example.com/orders` behind a
+  Traefik `PathPrefix`) is put in front of each spec path: `GET /orders/items/{id}` on server `https://api.example.com`. Services without a
+  `server-url` appear under their proxy path (`/api/proxy/<id>/…`). "Try it" works as in the single documents.
+- **Security per operation.** What the spec declares (`security`, inherited top-level security copied onto each operation, OAuth scopes).
+  The introduction is a table per service of every route and its security. This is what the services *declare*, not what Traefik
+  middlewares in front of them enforce.
+- **Swagger 2.0** specs are converted to OpenAPI 3 ([kin-openapi](https://github.com/getkin/kin-openapi)).
+- **Name clashes:** component names, security scheme names and operationIds get the service name as prefix (`orders_Item`), tags become
+  `orders › items` and are grouped per service. OpenAPI paths carry no host, so the same path + method in two services clashes even on
+  different hosts (`a.example.com/items`, `b.example.com/items`); putting the host into the path would make code samples and "Try it"
+  call a wrong URL. The first service keeps the operation; the other's route stays in its table with its real URL and security, marked
+  ⚠, and is named under *Not included*, as is a spec that cannot be read.
+- **Limits:** the document says `openapi: 3.1.1` but carries 3.0 schemas unchanged (`nullable` etc.); Scalar renders both, strict validators
+  may complain. `$ref`s to other files and path items that are a `$ref` are not resolved. It is merged on every request (cheap `304` while no spec changed).
 
 ## Build your own frontend
 
@@ -546,6 +567,10 @@ that in the reverse proxy). Specs can be sensitive: they go to whatever model th
   immutable. No CSP yet (Scalar's inline styles/workers need testing). The socket proxy only gets `no-new-privileges`
   (more would need testing against its HAProxy). Pin its image by digest in production.
 - Unauthenticated SSE clients each hold a connection; rate limiting belongs in the proxy.
+- **Tokens entered in the docs are stored in the browser** (Scalar's `persistAuth`, `localStorage`, one entry per document), so they
+  survive a reload. A JWT is dropped once its `exp` has passed (checked when the docs page loads); opaque tokens and API keys have no
+  readable lifetime and stay until sign-out, which removes all of them. Only `auth=build_in` has a sign-out button; with `oidc` or `none`
+  clear the site data to forget them. Any script running on this origin can read them, as with every token kept in a browser.
 
 ## UI stack and licences
 
@@ -590,6 +615,11 @@ Tested in Chrome with a mock backend. Findings:
 4. **`proxyUrl`** – with a *relative* `proxyUrl`, Scalar rewrites every request to an *absolute* URL as
    `<proxyUrl>?scalar_url=<absolute URL>` and leaves relative URLs alone (read from `@scalar/helpers`). Because it resolves our
    relative `servers` to absolute URLs first, those go through the proxy as well (handled, see "Try it").
+
+5. **`persistAuth: true`** – Scalar writes the credentials of a document (debounced, 500 ms) to `localStorage` key
+   `scalar-reference-auth-<slug>` and loads them when that document is selected. It never expires them: `src/scalarAuth.ts`
+   blanks expired JWTs before Scalar reads them and removes every entry on sign-out. Tokens are per document: the same scheme in
+   *All APIs* is a different entry (`orders_bearer`).
 
 Also set: `withDefaultFonts: false`, `telemetry: false`, `agent: { disabled: true }` (otherwise "Ask AI" is shown and fonts come from Scalar's CDN).
 With these, the page contacts only its own origin (asserted by the e2e suite). Scalar itself is loaded lazily (entry bundle ~74 KB).
