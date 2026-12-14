@@ -447,7 +447,13 @@ image build. The image is pushed to `ghcr.io/<owner>/<repo>` (GitHub) or the pro
 from `v*` tags; merge/pull requests only prove that it builds. Tags: the default branch gives `main` and `latest` (so `latest` is the newest
 tested state of `main`, not a release), a `v1.2.3` tag gives `1.2.3` and `1.2` on GitHub, `v1.2.3` on GitLab, every push the commit
 (`sha-<short>` on GitHub, the short SHA on GitLab); the variant without Kubernetes support has the suffix `-docker` (`latest-docker`). The image name follows the repository:
-after renaming the repository, pull from the new name. Neither pipeline has run yet: they were checked for valid YAML and by running
+after renaming the repository, pull from the new name.
+
+On GitHub a `build` job compiles the binaries (with and without Kubernetes, amd64 and arm64, `scripts/build-binaries.sh`) and the web
+bundle once, natively and in parallel to the tests, and hands them to the image jobs as an artifact; the image build only copies them
+(`--build-arg PREBUILT=true`). Without that argument (`docker compose build`, GitLab) the Dockerfile builds everything itself, with the
+same script, cross-compiling instead of emulating arm64. The Go toolchain is set twice, `golang:1.27-alpine` in the Dockerfile and
+`go-version: "1.27"` in the build job: change both together. Neither pipeline has run yet: they were checked for valid YAML and by running
 their commands locally, not on a runner. Pin the lint version and the base images once you want reproducible builds.
 
 ## Authentication
