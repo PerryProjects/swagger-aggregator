@@ -435,7 +435,10 @@ stripped when present, so it works with or without a `StripPrefix` in front; set
 `.github/workflows/ci.yml` (GitHub Actions) and `.gitlab-ci.yml` (GitLab CI) run the same checks: `go vet` + `go test -race`, golangci-lint,
 `govulncheck`, the web typecheck + build + Playwright e2e tests, rendering of the Kubernetes/compose files and a multi-arch (amd64, arm64)
 image build. The image is pushed to `ghcr.io/<owner>/<repo>` (GitHub) or the project's container registry (GitLab) from the default branch and
-from `v*` tags; merge/pull requests only prove that it builds. Neither pipeline has run yet: they were checked for valid YAML and by running
+from `v*` tags; merge/pull requests only prove that it builds. Tags: the default branch gives `main` and `latest` (so `latest` is the newest
+tested state of `main`, not a release), a `v1.2.3` tag gives `1.2.3` and `1.2` on GitHub, `v1.2.3` on GitLab, every push the commit
+(`sha-<short>` on GitHub, the short SHA on GitLab); the variant without Kubernetes support has the suffix `-docker` (`latest-docker`). The image name follows the repository:
+after renaming the repository, pull from the new name. Neither pipeline has run yet: they were checked for valid YAML and by running
 their commands locally, not on a runner. Pin the lint version and the base images once you want reproducible builds.
 
 ## Authentication
