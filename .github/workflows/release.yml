@@ -1,0 +1,48 @@
+name: release
+
+# A v* tag: GoReleaser (.goreleaser.yaml) creates the GitHub release with the changelog and pushes the versioned images.
+# Tag a commit of main that CI has passed; this workflow does not run the tests again.
+# Pull requests that touch the release setup run it as a snapshot: everything is built, nothing is published.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .goreleaser.yaml
+      - .github/workflows/release.yml
+      - Dockerfile
+      - scripts/**
+
+permissions:
+  contents: read
+
+jobs:
+  goreleaser:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the GitHub release
+      packages: write # the images on ghcr.io
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the changelog needs the history and the previous tag
+      - uses: actions/setup-go@v5
+        with:
+          # the toolchain of golang:1.27-alpine in the Dockerfile and of the CI images: change all together
+          go-version: "1.27"
+          check-latest: true
+      - uses: oven-sh/setup-bun@v2
+      # buildx for the multi-platform images; no QEMU: the Dockerfile only copies the prebuilt binaries
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: ${{ github.event_name == 'pull_request' && 'release --snapshot --clean' || 'release --clean' }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
