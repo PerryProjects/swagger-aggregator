@@ -20,3 +20,4 @@ web/playwright-report
 
 # built binary of tools/migrate-gen
 /tools/migrate-gen/migrate-gen
+prebuilt/

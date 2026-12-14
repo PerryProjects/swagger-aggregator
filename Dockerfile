@@ -1,6 +1,16 @@
 # syntax=docker/dockerfile:1
 
-FROM oven/bun:1.4-alpine AS web
+# PREBUILT=true takes the binaries and the web bundle from prebuilt/ instead of building them: CI builds them once for
+# all variants and platforms (job "build" in .github/workflows/ci.yml) and every image job only copies them. Layout:
+#   prebuilt/web/                           the web bundle (web/dist)
+#   prebuilt/<KUBERNETES>/<TARGETARCH>/     swagger-aggregator, swagger-aggregator-web (scripts/build-binaries.sh)
+# The default (false) builds everything here, e.g. for `docker compose build`. Both ways run scripts/build-binaries.sh.
+ARG PREBUILT=false
+
+# The build stages run on the build machine's platform ($BUILDPLATFORM) and cross-compile for the target: a multi-arch
+# build then needs no emulation (QEMU made the arm64 Go build take ~19 min instead of ~3). The web bundle is the same for
+# every platform and is built once.
+FROM --platform=$BUILDPLATFORM oven/bun:1.4-alpine AS web-false
 WORKDIR /src/web
 COPY web/package.json web/bun.lock ./
 RUN bun install --frozen-lockfile
@@ -14,19 +24,32 @@ ENV VITE_PRIMEVUE_LICENSE=$PRIMEVUE_LICENSE
 # vite only: vue-tsc cannot patch TypeScript under the Bun runtime (no Node in this image); typecheck runs in dev/CI.
 RUN bun run bundle
 
-FROM golang:1.27-alpine AS build
+FROM scratch AS web-true
+COPY prebuilt/web/ /src/web/dist/
+
+FROM web-${PREBUILT} AS web
+
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build-false
+ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
+COPY scripts/build-binaries.sh scripts/
 COPY cmd/ cmd/
 COPY internal/ internal/
 # KUBERNETES=false builds the API without Kubernetes support (-tags nokubernetes): client-go and the Kubernetes API
 # types are about 26 MB of the 31 MB API binary, and a Docker-only setup does not need them. The default (true) is the
 # full API, which the Kubernetes manifests use. docker-compose.yml builds the small one.
 ARG KUBERNETES=true
-RUN TAGS=""; if [ "$KUBERNETES" = "false" ]; then TAGS="-tags nokubernetes"; fi; \
-    CGO_ENABLED=0 go build $TAGS -trimpath -ldflags="-s -w" -o /out/swagger-aggregator ./cmd/swagger-aggregator \
- && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/swagger-aggregator-web ./cmd/swagger-aggregator-web
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH KUBERNETES=$KUBERNETES sh scripts/build-binaries.sh /out
+
+FROM --platform=$BUILDPLATFORM alpine:3 AS build-true
+ARG TARGETARCH KUBERNETES=true
+COPY prebuilt/${KUBERNETES}/${TARGETARCH}/ /out/
+# CI artifacts do not keep the executable bit.
+RUN chmod 0755 /out/swagger-aggregator /out/swagger-aggregator-web
+
+FROM build-${PREBUILT} AS build
 # Optional: COMPRESS_BINARIES=best or =lzma packs both binaries with UPX (about -65 %), at the price of a slower start (~+0.08 s / +0.35 s),
 # ~5 MB more RAM per process and binaries that some security scanners flag. Off by default.
 # (not called UPX: UPX itself reads its options from an environment variable of that name)

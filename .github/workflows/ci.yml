@@ -95,8 +95,38 @@ jobs:
       - run: docker compose config -q # the default compose file is valid
       - run: AGGREGATOR_HOST=docs.example.com docker compose -f docker-compose.yml -f docker-compose.traefik.yml config -q
 
+  # Builds what goes into the images once, natively, in parallel to the tests: the binaries for both variants and both
+  # platforms, and the web bundle. The image jobs only copy them (Dockerfile, PREBUILT=true).
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v5
+        with:
+          # the toolchain of golang:1.27-alpine in the Dockerfile (the newest 1.27 patch), not go.mod's minimum 1.27.0
+          go-version: "1.27"
+          check-latest: true
+      - uses: oven-sh/setup-bun@v2
+      - name: Binaries (with and without Kubernetes, amd64 and arm64)
+        run: |
+          for k in true false; do
+            for arch in amd64 arm64; do
+              GOOS=linux GOARCH=$arch KUBERNETES=$k sh scripts/build-binaries.sh prebuilt/$k/$arch
+            done
+          done
+      # Without the PrimeVue licence key on purpose (unlike the web job): the key would end up in the public images.
+      - name: Web bundle
+        working-directory: web
+        run: bun install --frozen-lockfile && bun run bundle && mv dist ../prebuilt/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-inputs
+          path: prebuilt
+          retention-days: 1
+          if-no-files-found: error
+
   image:
-    needs: [go, web]
+    needs: [go, web, build]
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -107,7 +137,10 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-qemu-action@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: image-inputs
+          path: prebuilt
       - uses: docker/setup-buildx-action@v3
       - id: meta
         uses: docker/metadata-action@v5
@@ -133,9 +166,11 @@ jobs:
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          # No PrimeVue licence key here on purpose: the key ends up in the built JavaScript, and these images are published
-          # from a public repository. They show PrimeVue's "Invalid PrimeUI License" badge until you build with your own key.
+          # The binaries and the web bundle come from the build job (prebuilt/). The bundle has no PrimeVue licence key on
+          # purpose: the key ends up in the built JavaScript, and these images are published from a public repository. They
+          # show PrimeVue's "Invalid PrimeUI License" badge until you build with your own key.
           build-args: |
+            PREBUILT=true
             KUBERNETES=${{ matrix.variant == 'full' }}
           push: ${{ github.event_name != 'pull_request' }} # pull requests only prove that it builds
           tags: ${{ steps.meta.outputs.tags }}
