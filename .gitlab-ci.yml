@@ -122,8 +122,8 @@ image:
         SUFFIX=""; K8S=true
         if [ "$variant" = docker ]; then SUFFIX="-docker"; K8S=false; fi
         TAGS="-t $CI_REGISTRY_IMAGE:$TAG$SUFFIX"
-        if [ -n "$CI_COMMIT_TAG" ]; then TAGS="$TAGS -t $CI_REGISTRY_IMAGE:latest$SUFFIX"; fi
-        if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then TAGS="$TAGS -t $CI_REGISTRY_IMAGE:main$SUFFIX"; fi
+        # latest = the default branch (as on GitHub), not the newest tag
+        if [ "$CI_COMMIT_BRANCH" = "$CI_DEFAULT_BRANCH" ]; then TAGS="$TAGS -t $CI_REGISTRY_IMAGE:main$SUFFIX -t $CI_REGISTRY_IMAGE:latest$SUFFIX"; fi
         docker buildx build --platform linux/amd64,linux/arm64 --build-arg KUBERNETES=$K8S \
           --build-arg PRIMEVUE_LICENSE="$PRIMEVUE_LICENSE" $TAGS $OUT .
       done
