@@ -112,13 +112,13 @@ func TestToolsAreRegisteredReadOnly(t *testing.T) {
 			t.Errorf("%s must be annotated read-only", tool.Name)
 		}
 	}
-	for _, name := range []string{"list_services", "list_endpoints", "search_endpoints", "get_spec"} {
+	for _, name := range []string{"list_services", "list_endpoints", "search_endpoints", "list_routes", "get_spec"} {
 		if !got[name] {
 			t.Errorf("tool %s missing; have %v", name, got)
 		}
 	}
-	if len(list.Tools) != 4 {
-		t.Errorf("only the four read-only tools may exist, got %d", len(list.Tools))
+	if len(list.Tools) != 5 {
+		t.Errorf("only the five read-only tools may exist, got %d", len(list.Tools))
 	}
 }
 
@@ -247,4 +247,36 @@ func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+b.token)
 	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestListRoutes(t *testing.T) {
+	t.Parallel()
+
+	cs := connect(t, backend())
+	res, out := call(t, cs, "list_routes", map[string]any{})
+	if res.IsError {
+		t.Fatal(text(res))
+	}
+	b, _ := json.Marshal(out)
+	// UI order (group, then name), the security as declared, services without a spec named.
+	for _, want := range []string{
+		`{"method":"GET","route":"/invoices","security":"none declared","service":"billing","summary":"List invoices"}`,
+		`{"group":"shop","method":"POST","route":"/orders","security":"none declared","service":"orders","summary":"Create an order"}`,
+		`"unavailable":["ghost"]`,
+	} {
+		if !strings.Contains(string(b), want) {
+			t.Errorf("list_routes lacks %s:\n%s", want, b)
+		}
+	}
+	if strings.Index(string(b), `"service":"billing"`) > strings.Index(string(b), `"service":"orders"`) {
+		t.Errorf("billing (no group) must come first:\n%s", b)
+	}
+
+	_, only := call(t, cs, "list_routes", map[string]any{"service": "billing"})
+	if routes := only["routes"].([]any); len(routes) != 1 { //nolint:forcetypeassert // test
+		t.Errorf("service filter: %v", routes)
+	}
+	if res, _ = call(t, cs, "list_routes", map[string]any{"service": "nope"}); !res.IsError {
+		t.Error("unknown service must be an error")
+	}
 }

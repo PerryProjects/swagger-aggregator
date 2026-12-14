@@ -356,6 +356,7 @@ paths:
         | `list_services` | none | `{services: [{name, status, group?, title?, version?, endpoints?, hasSpec, problem?}]}`: start here |
         | `list_endpoints` | `service` | `{endpoints: [{method, path, summary?, operationId?, tags?}]}`: cheaper than the whole spec |
         | `search_endpoints` | `query`, `limit?` (default 25, at most 100) | `{matches: [{service, method, path, ...}], truncated?, unavailable?}`: case-insensitive, over name, path, summary, description, operationId and tags |
+        | `list_routes` | `service?` (default all) | `{routes: [{service, group?, method, route, summary?, security, clash?}], problems?, unavailable?}`: every route under its public URL with the security its spec declares, as in the overview of `GET /api/combined-spec`; one call for all services. `security` is `none declared`, `none (public)` or e.g. `oauth (oauth2): read or apiKey (apiKey)`. Declared only: reverse-proxy middlewares and checks in code are not visible |
         | `get_spec` | `service` | the complete spec as JSON **text** (it can be large) |
 
         A failed tool call is not an HTTP error: the result has `isError: true` and a message in `content[0].text`
@@ -392,6 +393,9 @@ paths:
               searchEndpoints:
                 summary: Search all services
                 value: {jsonrpc: "2.0", id: 4, method: tools/call, params: {name: search_endpoints, arguments: {query: invoice, limit: 10}}}
+              listRoutes:
+                summary: Every route with its security
+                value: {jsonrpc: "2.0", id: 6, method: tools/call, params: {name: list_routes, arguments: {}}}
               getSpec:
                 summary: Read a whole spec
                 value: {jsonrpc: "2.0", id: 5, method: tools/call, params: {name: get_spec, arguments: {service: orders}}}
@@ -722,7 +726,7 @@ components:
           description: For `tools/call`.
           required: [name]
           properties:
-            name: {type: string, enum: [list_services, list_endpoints, search_endpoints, get_spec]}
+            name: {type: string, enum: [list_services, list_endpoints, search_endpoints, list_routes, get_spec]}
             arguments: {type: object, description: "The tool's arguments, see the table above."}
     JsonRpcResponse:
       type: object

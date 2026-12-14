@@ -50,6 +50,13 @@ func NewServer(b Backend, version string) *mcp.Server {
 		Description: "Search the operations of all services by a word in the service name, path, summary, description, operationId or tags.",
 	}, h.searchEndpoints)
 	mcp.AddTool(s, &mcp.Tool{
+		Name:        "list_routes",
+		Annotations: ro,
+		Description: "List every route of every service under its public URL with the security its spec declares " +
+			"(schemes with type and OAuth scopes): the overview of the \"All APIs\" document, one call for all services. " +
+			"Declared only: reverse-proxy middlewares (e.g. Traefik ForwardAuth) and checks in code are not visible.",
+	}, h.listRoutes)
+	mcp.AddTool(s, &mcp.Tool{
 		Name:        "get_spec",
 		Annotations: ro,
 		Description: "Return the complete OpenAPI/Swagger spec of one service as JSON. It can be large; prefer list_endpoints or search_endpoints first.",
@@ -267,18 +274,11 @@ func (h *handlers) searchEndpoints(
 		failed  bool
 	}
 	results := make([]result, len(svcs))
-	var wg sync.WaitGroup
-	sem := make(chan struct{}, searchWorkers)
-	for i, s := range svcs {
-		wg.Go(func() {
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			var searchErr error
-			results[i].matches, searchErr = h.searchService(ctx, q, s.Name)
-			results[i].failed = searchErr != nil
-		})
-	}
-	wg.Wait()
+	forEach(svcs, func(i int, s Service) {
+		var searchErr error
+		results[i].matches, searchErr = h.searchService(ctx, q, s.Name)
+		results[i].failed = searchErr != nil
+	})
 
 	out := searchOut{Matches: []Match{}}
 	for i, r := range results { // service order = the API's order: stable output
@@ -294,6 +294,20 @@ func (h *handlers) searchEndpoints(
 		}
 	}
 	return nil, out, nil
+}
+
+// forEach runs f for every service, searchWorkers at a time, and waits for all.
+func forEach(svcs []Service, f func(i int, s Service)) {
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, searchWorkers)
+	for i, s := range svcs {
+		wg.Go(func() {
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			f(i, s)
+		})
+	}
+	wg.Wait()
 }
 
 func matches(q, service string, e Endpoint) bool {

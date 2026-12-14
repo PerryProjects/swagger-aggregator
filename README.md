@@ -545,6 +545,7 @@ stateless, the official Go SDK). It is **read-only**: it cannot call the documen
 | `list_services` | the services with status, group, spec title and version, number of endpoints, whether a spec exists and the last problem |
 | `list_endpoints` | method, path, summary, operationId, tags of one service |
 | `search_endpoints` | search all services by a word in name, path, summary, description, operationId or tags |
+| `list_routes` | every route of all services (or one) under its public URL with the security its spec declares (scheme, type, OAuth scopes) and route clashes: the overview of [All APIs](#all-apis-in-one-document) as data, e.g. for an assistant that writes a route/permission table. Declared only: Traefik middlewares and checks in code are not visible |
 | `get_spec` | the complete spec of one service as JSON (can be large) |
 
 Clients send `Authorization: Bearer <token>`; the token is `SWAGGER_AGGREGATOR_WEB_MCP_TOKEN` (at least 32 characters, e.g.
