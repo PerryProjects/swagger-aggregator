@@ -158,6 +158,23 @@ func TestComposeServiceNameBeatsContainerName(t *testing.T) {
 	}
 }
 
+// A derived PathPrefix URL carries what the router does with the prefix: here nothing strips it.
+func TestTraefikPathPrefixDerivationKeepsThePath(t *testing.T) {
+	t.Parallel()
+
+	api := newFakeAPI()
+	api.set(inspect("c1", "orders", true, with(map[string]string{
+		"traefik.http.routers.o.rule": "Host(`api.example.com`) && PathPrefix(`/orders`)",
+		"traefik.http.routers.o.tls":  "true",
+	}), exposing("8000/tcp"), onNetwork("n", "192.0.2.1")))
+	rec := run(t, api, docker.Config{TraefikServerURL: true})
+
+	waitFor(t, time.Second, func() bool { _, ok := rec.get("c1"); return ok })
+	if c, _ := rec.get("c1"); c.ServerURL != "https://api.example.com/orders" || !c.KeepServerPath {
+		t.Fatalf("got %+v", c)
+	}
+}
+
 func TestPublishedPortsAndTraefikDerivation(t *testing.T) {
 	t.Parallel()
 

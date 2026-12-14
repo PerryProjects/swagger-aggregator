@@ -229,7 +229,9 @@ func (s *Source) toContainer(res client.ContainerInspectResult) (discovery.Conta
 		c.Health = string(i.State.Health.Status)
 	}
 	if c.ServerURL == "" && s.cfg.TraefikServerURL {
-		c.ServerURL, _ = TraefikServerURL(i.Config.Labels)
+		if u, keepPath, ok := TraefikServerURL(i.Config.Labels); ok {
+			c.ServerURL, c.KeepServerPath = u, keepPath
+		}
 	}
 	if c.Running { // a stopped container has no network settings; that is not a problem
 		s.resolveAddress(&c, i.NetworkSettings, t)

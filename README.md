@@ -299,10 +299,14 @@ it (the API must share a network with your services), enables `--derive-server-u
 (optional auth middleware included, commented). Add `swagger-aggregator.enable=true` (+ labels) to your services as usual.
 
 - **`--derive-server-url`** (Docker part) fills a missing `server-url` from `traefik.http.routers.<r>.rule` **only if** exactly one
-  public URL results: the rule must be exactly ``Host(`x`)`` and the router must have TLS via labels (`.tls=true` or
-  `.tls.*`), giving `https://x`. Rules with `PathPrefix`, `||`, regexps, several different hosts, or TLS configured only
-  on the entrypoint are skipped (a path prefix would need to know whether a `StripPrefix` middleware applies; entrypoint
-  TLS is invisible in labels). An explicit `server-url` label always wins.
+  public URL results: the rule must be exactly ``Host(`x`)`` or ``Host(`x`) && PathPrefix(`/p`)`` (either order) and the router must
+  have TLS via labels (`.tls=true` or `.tls.*`), giving `https://x` or `https://x/p`. With a path prefix, what happens to the path must
+  be visible in the container's own labels: every middleware of the router (`.middlewares`) must be defined there. A `stripprefix`
+  with exactly that prefix means the container sees the path without it (`strip-prefix` true); no path-changing middleware means it
+  sees `/p` (`strip-prefix: "false"`). A middleware from another provider (`@file`) or another container, a `chain`, or one that
+  rewrites the path differently (`addprefix`, `replacepath*`, `stripprefixregex`, a `stripprefix` of another path) is not followed:
+  then nothing is derived. Rules with `||`, `Path`, regexps, several different hosts, or TLS configured only on the entrypoint are
+  skipped too, and middlewares on the entrypoint (static config) are invisible in labels. An explicit `server-url` label always wins.
 - Authentication middlewares on the router also protect `/api/proxy`, `/api/scalar-proxy` and the event stream (same origin).
 - **Traefik only routes healthy containers.** The `web` service has a healthcheck (10 s interval), so after it is
   (re)created Traefik answers 404 until the first check passes. Expected, not a misconfiguration.
@@ -676,8 +680,9 @@ Verified with **PathPrefix and StripPrefix routers** on real Traefik, on both Do
 what the aggregator's Try-it returns for the same URL:
 - Traefik strips `/strip` -> matches with the default (`strip-prefix` true).
 - Traefik keeps `/api` (the workload serves `/api/items`) -> **did not match** with the default; this was a real gap, now handled by `strip-prefix: "false"`, and matches.
-- A route with `PathPrefix` and no `server-url`/annotation is deliberately not derived (the aggregator cannot know whether a middleware strips the prefix); the
-  spec then uses the same-origin proxy path and Try-it works.
+- A route with `PathPrefix` and no `server-url`/annotation was not derived then (the aggregator could not know whether a middleware strips the prefix); the
+  spec uses the same-origin proxy path and Try-it works. Docker labels now derive it when the router's middlewares are all in the same labels
+  (see [Traefik](#traefik)); that derivation was tested against label sets, not yet against a real Traefik. Kubernetes still skips `PathPrefix`.
 
 Not verified: Traefik's file provider, Gateway API (`HTTPRoute`) and Traefik v2 CRDs (`traefik.containo.us`) which are not implemented, a managed cloud cluster
 (EKS/GKE/AKS), the Docker integration test on a native Linux daemon (it then uses container IPs; on Docker Desktop it uses published ports).
