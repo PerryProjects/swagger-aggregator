@@ -5,7 +5,7 @@ go 1.27.0
 // A separate module on purpose: ariga.io/atlas-provider-gorm pulls in the MySQL, Postgres and SQL Server
 // drivers, which the application itself must not depend on.
 require (
-	ariga.io/atlas v1.3.0
+	ariga.io/atlas v1.4.0
 	ariga.io/atlas-provider-gorm v0.6.1
 	github.com/perryprojects/docker-swagger-aggregator v0.0.0
 )
