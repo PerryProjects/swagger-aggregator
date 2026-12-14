@@ -8,6 +8,8 @@ const spec = (name, hash) => ({
   openapi: '3.0.3',
   info: { title: `${name} API`, version: hash },
   servers: [{ url: `/api/proxy/${name}` }],
+  components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+  security: [{ bearer: [] }],
   paths: Object.fromEntries(
     Array.from({ length: 40 }, (_, i) => [
       `/item${i}`,

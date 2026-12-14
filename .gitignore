@@ -3,6 +3,8 @@ node_modules
 web/dist
 web/test-results
 web/playwright-report
+.history
+.vscode
 
 # local data of the built-in authentication
 /data/

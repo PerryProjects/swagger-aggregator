@@ -57,8 +57,10 @@ test('the API is closed without a session, the UI files are not', async ({ reque
 
 test('signing out shows the login; a wrong password is refused with a message', async ({ page }) => {
   await signIn(page, ADMIN.name, ADMIN.password)
+  await page.evaluate(() => localStorage.setItem('scalar-reference-auth-x', '{"token":"secret"}'))
   await page.getByRole('button', { name: 'Sign out (admin)' }).click()
   await expect(page.getByText('Sign in', { exact: true }).first()).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('scalar-reference-auth-x'))).toBeNull() // docs tokens are forgotten
 
   await page.locator('#username').fill(ADMIN.name)
   await page.locator('#password').fill('wrong password!')

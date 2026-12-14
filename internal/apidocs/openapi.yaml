@@ -108,6 +108,34 @@ paths:
           content:
             text/plain:
               schema: {type: string, examples: ["unknown service", "spec not fetched yet"]}
+  /api/combined-spec:
+    get:
+      tags: [Services]
+      operationId: getCombinedSpec
+      summary: Read all specs merged into one OpenAPI document
+      description: |
+        Every service that has a spec, merged into one OpenAPI 3.1 document: each operation under its full route
+        (the path of its server URL, e.g. a Traefik `PathPrefix`, plus the spec path) with an operation-level server, and
+        with the security it declares (inherited top-level security is copied onto the operation). Swagger 2.0 specs
+        are converted to OpenAPI 3. Component names, security scheme names and operationIds get the service name as prefix;
+        tags become `<service> › <tag>`, grouped per service with `x-tagGroups`. `info.description` is a Markdown overview of
+        every route and its security, and lists what was left out: a route + method that a service before it already has (also on another
+        host, since paths carry none; such a route stays in the table, marked ⚠), or a spec that cannot be read. The `ETag` changes when any spec changes.
+      security: [{}, {cookieAuth: []}]
+      parameters:
+        - name: If-None-Match
+          in: header
+          schema: {type: string}
+      responses:
+        "200":
+          description: The merged document.
+          headers:
+            ETag: {schema: {type: string}}
+          content:
+            application/json:
+              schema: {type: object, description: An OpenAPI 3.1 document.}
+        "304": {description: Not modified (the `ETag` matches).}
+        "401": {$ref: "#/components/responses/Unauthenticated"}
   /api/events:
     get:
       tags: [Events]

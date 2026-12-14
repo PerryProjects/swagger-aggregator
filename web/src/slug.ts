@@ -3,6 +3,9 @@ import type { Service } from './composables/useServices'
 export const slugify = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'api'
 
+/** Slug of the merged "All APIs" document; reserved so no service gets it. */
+export const ALL_SLUG = 'all-apis'
+
 /** Display order everywhere: group, then explicit order, then name. */
 export const compareServices = (a: Service, b: Service) =>
   (a.group ?? '').localeCompare(b.group ?? '') ||
@@ -15,7 +18,7 @@ export const compareServices = (a: Service, b: Service) =>
  * visible subset) so a document keeps its slug when the list is filtered.
  */
 export function assignSlugs(docs: readonly Service[]): Map<string, string> {
-  const used = new Set<string>()
+  const used = new Set<string>([ALL_SLUG])
   const slugs = new Map<string, string>()
   for (const s of docs) {
     let slug = slugify(s.name)

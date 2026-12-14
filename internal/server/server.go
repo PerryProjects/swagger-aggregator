@@ -3,6 +3,9 @@
 package server
 
 import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,11 +13,14 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"go.uber.org/zap"
 
+	"github.com/perryprojects/docker-swagger-aggregator/internal/combine"
 	"github.com/perryprojects/docker-swagger-aggregator/internal/registry"
 )
 
@@ -97,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /api/services", s.list)
 	mux.HandleFunc("GET /api/services/{name}/spec", s.spec)
+	mux.HandleFunc("GET /api/combined-spec", s.combined)
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.Handle("/api/proxy/{id}/{path...}", s.byID())
 	mux.Handle("/api/scalar-proxy", s.byPublicURL())
@@ -132,6 +139,44 @@ func (s *Server) spec(w http.ResponseWriter, r *http.Request) {
 		if _, err := w.Write(spec); err != nil {
 			s.cfg.Log.Debug("write spec failed", zap.Error(err))
 		}
+	}
+}
+
+// combined serves all specs merged into one document (see package combine), in the UI's order:
+// group, order, name. The ETag covers the spec hashes only, so status flips do not refetch it.
+// ponytail: merged on every 200; cache per ETag if it ever shows up in profiles.
+func (s *Server) combined(w http.ResponseWriter, r *http.Request) {
+	list := s.cfg.Store.List()
+	slices.SortFunc(list, func(a, b registry.Service) int {
+		return cmp.Or(strings.Compare(a.Group, b.Group), cmp.Compare(a.Order, b.Order), strings.Compare(a.Name, b.Name))
+	})
+	h := sha256.New()
+	docs := make([]combine.Doc, 0, len(list))
+	for _, svc := range list {
+		spec, hash, found := s.cfg.Store.Spec(svc.Name)
+		if !found || spec == nil {
+			continue
+		}
+		fmt.Fprintf(h, "%s\x00%s\x00%s\n", svc.Name, svc.Group, hash)
+		docs = append(docs, combine.Doc{Name: svc.Name, Group: svc.Group, Spec: spec})
+	}
+	etag := `"` + hex.EncodeToString(h.Sum(nil))[:16] + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "no-cache")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	b, err := combine.Combine(docs)
+	if err != nil {
+		s.cfg.Log.Error("combine specs failed", zap.Error(err))
+		http.Error(w, "combining the specs failed", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if _, err = w.Write(b); err != nil {
+		s.cfg.Log.Debug("write combined spec failed", zap.Error(err))
 	}
 }
 

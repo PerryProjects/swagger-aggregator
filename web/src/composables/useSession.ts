@@ -1,5 +1,6 @@
 import { readonly, ref } from 'vue'
 import { loadSession, logout as apiLogout, type SessionInfo } from '../api/auth'
+import { clearAuth } from '../scalarAuth'
 
 const session = ref<SessionInfo | null>(null)
 
@@ -13,6 +14,7 @@ export function useSession() {
     try {
       await apiLogout()
     } finally {
+      clearAuth() // tokens entered in the docs must not outlive the sign-out
       location.reload() // back to a clean state: the app then shows the login form
     }
   }
