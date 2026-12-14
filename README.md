@@ -107,6 +107,7 @@ Flags or environment variables (`SWAGGER_AGGREGATOR_` prefix, `-` → `_`).
 | `--docker-host` / `SWAGGER_AGGREGATOR_DOCKER_HOST` | `$DOCKER_HOST`, else local socket | e.g. `tcp://socket-proxy:2375` |
 | `--network` / `SWAGGER_AGGREGATOR_NETWORK` | first network with an IP | network used to reach containers |
 | `--probe-interval` / `SWAGGER_AGGREGATOR_PROBE_INTERVAL` | `15s` | spec re-fetch (= liveness probe) interval; retry backoff cap |
+| `--trust-healthcheck` / `SWAGGER_AGGREGATOR_TRUST_HEALTHCHECK` | `false` | containers with a Docker `HEALTHCHECK`: fetch the spec when they start and on every health change, not every probe interval while healthy (see [How status is decided](#how-status-is-decided)) |
 | `--fetch-timeout` / `SWAGGER_AGGREGATOR_FETCH_TIMEOUT` | `5s` | per-request timeout |
 | `--max-spec-bytes` / `SWAGGER_AGGREGATOR_MAX_SPEC_BYTES` | `10485760` | spec size limit |
 | `--shutdown-grace` / `SWAGGER_AGGREGATOR_SHUTDOWN_GRACE` | `5s` | how long in-flight requests get to finish on shutdown, then connections are closed |
@@ -153,6 +154,12 @@ A service is **up** only if *all* available signals are positive; the most negat
 
 Containers without a HEALTHCHECK are judged by 1 and 3 only. After a `start` event the app
 retries the fetch with exponential backoff (1s, 2s, 4s … capped at the probe interval).
+
+Step 3 repeats every probe interval for every service and every API instance. With `--trust-healthcheck` a container
+with a HEALTHCHECK is fetched on start and on every health change only: Docker's health events are its liveness probe
+then. The price: a spec endpoint that breaks while the HEALTHCHECK stays green, or a spec that changes without a new
+container, goes unnoticed until the next health change, and *Last seen* on the status page is the last fetch, not the
+last sign of life. Containers without a HEALTHCHECK and Kubernetes Services (readiness is their running state) are probed as before.
 A destroyed container is removed; a stopped one is only marked down. When a stopped container is
 recreated under the same name (compose recreate), the new one takes over the entry and the last
 known spec.

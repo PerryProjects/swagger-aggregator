@@ -43,6 +43,10 @@ type ManagerConfig struct {
 	Interval time.Duration
 	// MinRetry is the first retry delay after a failed fetch (default 1s).
 	MinRetry time.Duration
+	// TrustHealthcheck stops the periodic re-fetch of a workload with a health check (Docker HEALTHCHECK) once it is
+	// healthy and its spec is fetched: its health events are the liveness probe then, and every health change fetches
+	// again. Workloads without one (and all Kubernetes Services, which report readiness as Running) are probed as before.
+	TrustHealthcheck bool
 }
 
 // Manager applies workload state to the store and runs one fetch/probe loop
@@ -80,6 +84,9 @@ func (m *Manager) Apply(ctx context.Context, c Container) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := c.SpecURL + "|" + c.ServerURL
+	if m.cfg.TrustHealthcheck && c.Health != "" {
+		key += "|" + c.Health // a health change restarts the poller: an immediate fetch, as the periodic one is off
+	}
 	old, running := m.pollers[c.ID]
 
 	if c.Problem != "" {
@@ -154,6 +161,10 @@ func (m *Manager) poll(ctx context.Context, c Container) {
 			backoff = Backoff(backoff, m.cfg.Interval)
 		} else {
 			backoff = m.cfg.MinRetry
+			if m.cfg.TrustHealthcheck && c.Health == "healthy" {
+				<-ctx.Done() // the next health event (a new poller) or stop takes over
+				return
+			}
 		}
 		timer.Reset(wait)
 		select {

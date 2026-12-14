@@ -41,11 +41,13 @@ const (
 
 // Config is the validated runtime configuration.
 type Config struct {
-	Listen               string        // HTTP listen address
-	DockerHost           string        // empty: DOCKER_HOST, else the local socket
-	Network              string        // preferred Docker network; empty: first with an IP
-	LabelPrefix          string        // attribute namespace to watch
-	ProbeInterval        time.Duration // spec re-fetch (liveness probe) interval; retry backoff cap
+	Listen        string        // HTTP listen address
+	DockerHost    string        // empty: DOCKER_HOST, else the local socket
+	Network       string        // preferred Docker network; empty: first with an IP
+	LabelPrefix   string        // attribute namespace to watch
+	ProbeInterval time.Duration // spec re-fetch (liveness probe) interval; retry backoff cap
+	// TrustHealthcheck: no periodic re-fetch for healthy containers with a HEALTHCHECK (see discovery.ManagerConfig).
+	TrustHealthcheck     bool
 	FetchTimeout         time.Duration // per-request timeout when fetching a spec
 	MaxSpecBytes         int64
 	ShutdownGrace        time.Duration // how long in-flight requests get to finish on shutdown
@@ -166,8 +168,9 @@ func New(cfg Config, deps Deps) (*App, error) {
 		Prepare: func(raw []byte, serverURL, id string) ([]byte, error) {
 			return fetcher.Prepare(raw, serverURL, server.ProxyPath(cfg.BasePath, id))
 		},
-		Log:      log,
-		Interval: cfg.ProbeInterval,
+		Log:              log,
+		Interval:         cfg.ProbeInterval,
+		TrustHealthcheck: cfg.TrustHealthcheck,
 	})
 	upstream := deps.Transport
 	if upstream == nil {

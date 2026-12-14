@@ -43,11 +43,11 @@ type fixture struct {
 	prepared atomic.Int32
 }
 
-func newFixture(t *testing.T, interval time.Duration) *fixture {
+func newFixture(t *testing.T, interval time.Duration, opts ...func(*discovery.ManagerConfig)) *fixture {
 	t.Helper()
 	f := &fixture{reg: registry.New(registry.Config{}), fetch: &fakeFetcher{}}
 	f.fetch.set(`{"openapi":"3.0.0"}`, nil)
-	f.mgr = discovery.NewManager(discovery.ManagerConfig{
+	cfg := discovery.ManagerConfig{
 		Store:   f.reg,
 		Fetcher: f.fetch,
 		Prepare: func(raw []byte, _ string, id string) ([]byte, error) {
@@ -60,7 +60,11 @@ func newFixture(t *testing.T, interval time.Duration) *fixture {
 		Log:      zap.NewNop(),
 		Interval: interval,
 		MinRetry: 5 * time.Millisecond,
-	})
+	}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	f.mgr = discovery.NewManager(cfg)
 	return f
 }
 
@@ -208,6 +212,34 @@ func TestHealthOnlyChangeKeepsTheSamePoller(t *testing.T) {
 	c.Health = "healthy"
 	f.mgr.Apply(ctx, c)
 	waitFor(t, func() bool { return f.only().Status == status.Up })
+}
+
+// With TrustHealthcheck a healthy container is fetched once, then only again on a health change;
+// one without a health check is still probed every interval.
+func TestTrustHealthcheckStopsProbingHealthyContainers(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, 10*time.Millisecond, func(c *discovery.ManagerConfig) { c.TrustHealthcheck = true })
+	ctx := t.Context()
+	c := running()
+	c.Health = "healthy"
+	f.mgr.Apply(ctx, c)
+	waitFor(t, func() bool { return f.only().Status == status.Up })
+	time.Sleep(60 * time.Millisecond) // six intervals
+	if n := f.fetch.calls.Load(); n != 1 {
+		t.Fatalf("a healthy container must be fetched once, got %d fetches", n)
+	}
+
+	c.Health = "unhealthy"
+	f.mgr.Apply(ctx, c)
+	c.Health = "healthy"
+	f.mgr.Apply(ctx, c)
+	waitFor(t, func() bool { return f.fetch.calls.Load() >= 2 && f.only().Status == status.Up })
+
+	c.Health = "" // no health check: the periodic probe again
+	f.mgr.Apply(ctx, c)
+	before := f.fetch.calls.Load()
+	waitFor(t, func() bool { return f.fetch.calls.Load() >= before+3 })
 }
 
 func TestRetainStopsPollersOfVanishedContainers(t *testing.T) {

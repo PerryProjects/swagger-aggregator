@@ -64,6 +64,9 @@ func registerFlags(f *pflag.FlagSet, def app.Config) {
 	f.String("network", def.Network, "Docker network used to reach containers (default: first network with an IP)")
 	f.Duration("probe-interval", def.ProbeInterval,
 		"how often each spec is re-fetched (liveness probe); also the retry backoff cap")
+	f.Bool("trust-healthcheck", def.TrustHealthcheck,
+		"do not re-fetch the spec of a healthy container with a Docker HEALTHCHECK every probe interval; "+
+			"its health events are the liveness probe, every health change fetches again")
 	f.Duration("fetch-timeout", def.FetchTimeout, "per-request timeout when fetching a spec")
 	f.Int64("max-spec-bytes", def.MaxSpecBytes, "maximum accepted spec size in bytes")
 	f.Duration("shutdown-grace", def.ShutdownGrace, "how long in-flight requests get to finish on shutdown")
@@ -143,6 +146,7 @@ func loadConfig(v *viper.Viper) (app.Config, error) {
 		Network:              v.GetString("network"),
 		LabelPrefix:          v.GetString("label-prefix"),
 		ProbeInterval:        s.duration("probe-interval"),
+		TrustHealthcheck:     s.boolean("trust-healthcheck"),
 		FetchTimeout:         s.duration("fetch-timeout"),
 		MaxSpecBytes:         s.integer("max-spec-bytes"),
 		ShutdownGrace:        s.duration("shutdown-grace"),
