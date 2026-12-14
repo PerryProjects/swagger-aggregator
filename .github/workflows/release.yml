@@ -1,9 +1,17 @@
 name: release
 
-# A v* tag: GoReleaser (.goreleaser.yaml) creates the GitHub release with the changelog and pushes the versioned images.
-# Tag a commit of main that CI has passed; this workflow does not run the tests again.
-# Pull requests that touch the release setup run it as a snapshot: everything is built, nothing is published.
+# Every push to main whose CI run passed is checked for a release: scripts/next-version.sh derives the next version
+# from the conventional commits since the last tag (feat → minor, fix/perf → patch, breaking → major; docs, ci, chore, …
+# release nothing). If there is one, this job tags exactly the commit CI tested and GoReleaser (.goreleaser.yaml)
+# creates the GitHub release with the changelog and pushes the versioned images.
+# The tag is pushed with GITHUB_TOKEN, which does not start other workflows, so GoReleaser runs here in the same job.
+# A v* tag pushed by hand still releases that tag. Pull requests that touch the release setup run a snapshot: everything
+# is built, nothing is published.
 on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   push:
     tags: ["v*"]
   pull_request:
@@ -16,31 +24,63 @@ on:
 permissions:
   contents: read
 
+# one release at a time; a run of an older commit that lost the race fails when it pushes an existing tag
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+  cancel-in-progress: false
+
 jobs:
   goreleaser:
+    # workflow_run: only a passed CI run of a push to main (not of a pull request from a branch named main)
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     permissions:
-      contents: write # the GitHub release
+      contents: write # the tag and the GitHub release
       packages: write # the images on ghcr.io
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # the changelog needs the history and the previous tag
+          # the commit CI tested, not whatever main is now
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0 # the version and the changelog need the history and the tags
+      - run: sh scripts/next-version_test.sh
+      - id: version
+        name: Next version
+        run: |
+          if [ "${{ github.event_name }}" = workflow_run ]; then
+            v=$(sh scripts/next-version.sh)
+            echo "next version: ${v:-none (no feat, fix or breaking change since the last tag)}"
+            echo "release=$([ -n "$v" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+            echo "tag=$v" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Tag
+        if: steps.version.outputs.tag != ''
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: git tag "$TAG" && git push origin "$TAG"
       - uses: actions/setup-go@v5
+        if: steps.version.outputs.release == 'true'
         with:
           # the toolchain of golang:1.27-alpine in the Dockerfile and of the CI images: change all together
           go-version: "1.27"
           check-latest: true
       - uses: oven-sh/setup-bun@v2
+        if: steps.version.outputs.release == 'true'
       # buildx for the multi-platform images; no QEMU: the Dockerfile only copies the prebuilt binaries
       - uses: docker/setup-buildx-action@v3
+        if: steps.version.outputs.release == 'true'
       - uses: docker/login-action@v3
-        if: github.event_name != 'pull_request'
+        if: steps.version.outputs.release == 'true' && github.event_name != 'pull_request'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - uses: goreleaser/goreleaser-action@v7
+        if: steps.version.outputs.release == 'true'
         with:
           version: "~> v2"
           args: ${{ github.event_name == 'pull_request' && 'release --snapshot --clean' || 'release --clean' }}

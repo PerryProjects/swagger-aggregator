@@ -449,13 +449,18 @@ tested state of `main`, not a release), a `v1.2.3` tag gives `1.2.3` and `1.2` o
 (`sha-<short>` on GitHub, the short SHA on GitLab); the variant without Kubernetes support has the suffix `-docker` (`latest-docker`). The image name follows the repository:
 after renaming the repository, pull from the new name.
 
-**Releases (GitHub): GoReleaser.** A `v*` tag runs `.github/workflows/release.yml`: [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`)
-creates a GitHub release with a changelog grouped into features, fixes and other changes (from the commit messages), and builds and pushes
-the versioned images `1.2.3` and `1.2` (`-docker` for the variant without Kubernetes; a pre-release like `v1.3.0-rc.1` gets only `1.3.0-rc.1`
-and is marked as a pre-release). No binaries are attached: the images are the deliverables. The binaries report the tag as their version
-(Go records it from git). Tag a commit of `main` that CI has passed, e.g. `git tag v0.1.0 && git push origin v0.1.0`; the release workflow does
-not run the tests again. Pull requests that change the release setup run GoReleaser as a snapshot (built, not published). Try it locally
-with `goreleaser release --snapshot --clean` (Docker with buildx, Go, bun).
+**Releases (GitHub): automatic, from the commit messages.** After every push to `main` whose CI run passed,
+`.github/workflows/release.yml` asks `scripts/next-version.sh` for the next version, from the [conventional
+commits](https://www.conventionalcommits.org) since the last tag: `feat` → minor, `fix`/`perf` → patch, a breaking change (`feat!:` or a
+`BREAKING CHANGE:` footer) → major (minor while the version is `0.x`). `docs`, `ci`, `chore`, `test`, `refactor` and the like release
+nothing. With squash merges the pull request title is the commit message, so **the PR title decides the release**. If there is a new
+version, the job tags the commit CI tested and runs [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`): a GitHub release with a
+changelog grouped into features, fixes and other changes, and the versioned images `1.2.3` and `1.2` (`-docker` for the variant without
+Kubernetes). No binaries are attached: the images are the deliverables. The binaries report the tag as their version (Go records it from
+git). A tag pushed by hand (`git tag v1.3.0-rc.1 && git push origin v1.3.0-rc.1`) still releases that tag; a pre-release gets only its
+own image tag and is marked as a pre-release, and the automatic version ignores it. Pull requests that change the release setup run
+GoReleaser as a snapshot (built, not published). Try it locally with `goreleaser release --snapshot --clean` (Docker with buildx, Go, bun)
+and `sh scripts/next-version_test.sh`.
 
 On GitHub a `build` job compiles the binaries (with and without Kubernetes, amd64 and arm64, `scripts/build-binaries.sh`) and the web
 bundle once, natively and in parallel to the tests, and hands them to the image jobs as an artifact; the image build only copies them
