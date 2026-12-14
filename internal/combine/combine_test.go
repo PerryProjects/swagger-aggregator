@@ -128,8 +128,8 @@ func TestCombine(t *testing.T) {
 	}
 	desc := get("info", "description").(string) //nolint:forcetypeassert // test
 	for _, want := range []string{
-		"GET /orders/items/{itemId} of clash: same route as in orders; listed in its table only",
-		"| GET | `https://other.example.com/orders/items/{itemId}` | Read ⚠ only listed here: same route as in orders | key |",
+		"GET /orders/items/{itemId} of clash: same route as `/orders/items/{id}` in orders; listed in its table only",
+		"| GET | `https://other.example.com/orders/items/{itemId}` | Read ⚠ only listed here: same route as `/orders/items/{id}` in orders | key |",
 		"broken: left out",
 		"| GET | `https://api.example.com/orders/items/{id}` |  | bearer (bearer) |",
 		"| GET | `https://api.example.com/orders/health` |  | none (public) |",
@@ -170,5 +170,31 @@ func TestCombineOddSwaggerNames(t *testing.T) {
 	}
 	if strings.Contains(s, "left out") {
 		t.Errorf("service left out:\n%s", s)
+	}
+}
+
+// Routes are the overview rows as data (for the MCP tool list_routes).
+func TestRoutes(t *testing.T) {
+	t.Parallel()
+	routes, problems := combine.Routes([]combine.Doc{
+		{Name: "orders", Group: "shop", Spec: []byte(orders)},
+		{Name: "inventory", Spec: []byte(inventory)},
+		{Name: "clash", Spec: []byte(clash)},
+	})
+	got := make([]string, 0, len(routes))
+	for _, r := range routes {
+		got = append(got, strings.Join([]string{r.Group, r.Service, r.Method, r.Route, r.Security, r.Clash}, "|"))
+	}
+	want := []string{
+		"shop|orders|GET|https://api.example.com/orders/health|none (public)|",
+		"shop|orders|GET|https://api.example.com/orders/items/{id}|bearer (bearer)|",
+		"|inventory|GET|/api/proxy/abc/health|oauth (oauth2): read|",
+		"|clash|GET|https://other.example.com/orders/items/{itemId}|key|`/orders/items/{id}` in orders",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("routes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if len(problems) != 1 {
+		t.Errorf("problems: %q", problems)
 	}
 }

@@ -26,6 +26,7 @@ type Service struct {
 	SpecHash  string     `json:"specHash,omitempty"`
 	Error     string     `json:"error,omitempty"`
 	Group     string     `json:"group,omitempty"`
+	Order     int        `json:"order,omitempty"`
 	Title     string     `json:"title,omitempty"`
 	Version   string     `json:"version,omitempty"`
 	OpenAPI   string     `json:"openapi,omitempty"`

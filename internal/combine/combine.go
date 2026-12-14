@@ -31,21 +31,7 @@ type Doc struct {
 // x-tagGroups. A route+method that two services share is kept for the first
 // and listed under "Not included" in the overview, as is a spec that cannot be read.
 func Combine(docs []Doc) ([]byte, error) {
-	c := combiner{
-		paths:      map[string]map[string]any{},
-		components: map[string]map[string]any{},
-		routeKey:   map[string]string{},
-		owner:      map[string]string{},
-		prefixes:   map[string]bool{},
-		cell:       strings.NewReplacer("|", `\|`, "\r", "", "\n", " "),
-		unsafeName: regexp.MustCompile(`[^A-Za-z0-9._-]+`),
-		template:   regexp.MustCompile(`\{[^}]*\}`),
-	}
-	for _, d := range docs {
-		if err := c.add(d); err != nil {
-			c.problems = append(c.problems, fmt.Sprintf("%s: left out, %v", d.Name, err))
-		}
-	}
+	c := merge(docs)
 	var md strings.Builder
 	md.WriteString("Every route of every service, with the security its spec declares. " +
 		"Generated from the live specs.\n")
@@ -76,6 +62,46 @@ func Combine(docs []Doc) ([]byte, error) {
 	return bytes.TrimRight(buf.Bytes(), "\n"), nil
 }
 
+// Route is one row of the overview: an operation under its public route with the security its spec declares.
+type Route struct {
+	Service string `json:"service"`
+	Group   string `json:"group,omitempty"`
+	Method  string `json:"method"`
+	// Route is the public URL (server origin + path prefix + spec path), or the proxy path without a server-url.
+	Route   string `json:"route"`
+	Summary string `json:"summary,omitempty"`
+	// Security as in the overview: "none declared", "none (public)", or the alternatives ("or") of
+	// schemes needed together ("+"), each with its type and OAuth scopes, e.g. "oauth (oauth2): read, write".
+	Security string `json:"security"`
+	// Clash names the path and service that has the same route+method; the route is then not in the document.
+	Clash string `json:"clash,omitempty"`
+}
+
+// Routes returns every row of the overview (see Combine) and the problems listed under "Not included".
+func Routes(docs []Doc) ([]Route, []string) {
+	c := merge(docs)
+	return c.routes, c.problems
+}
+
+func merge(docs []Doc) *combiner {
+	c := &combiner{
+		paths:      map[string]map[string]any{},
+		components: map[string]map[string]any{},
+		routeKey:   map[string]string{},
+		owner:      map[string]string{},
+		prefixes:   map[string]bool{},
+		cell:       strings.NewReplacer("|", `\|`, "\r", "", "\n", " "),
+		unsafeName: regexp.MustCompile(`[^A-Za-z0-9._-]+`),
+		template:   regexp.MustCompile(`\{[^}]*\}`),
+	}
+	for _, d := range docs {
+		if err := c.add(d); err != nil {
+			c.problems = append(c.problems, fmt.Sprintf("%s: left out, %v", d.Name, err))
+		}
+	}
+	return c
+}
+
 type combiner struct {
 	paths      map[string]map[string]any
 	components map[string]map[string]any
@@ -86,6 +112,7 @@ type combiner struct {
 	prefixes   map[string]bool
 	problems   []string
 	overview   strings.Builder
+	routes     []Route
 
 	cell       *strings.Replacer // Markdown table cell escaping
 	unsafeName *regexp.Regexp    // characters not allowed in component names
@@ -94,11 +121,12 @@ type combiner struct {
 
 // service is the state of one doc while it is merged.
 type service struct {
-	name, prefix string
-	doc          map[string]any
-	schemes      map[string]any // securitySchemes under their original names
-	tagNames     []string
-	tagDefined   map[string]bool
+	name, group string
+	prefix      string
+	doc         map[string]any
+	schemes     map[string]any // securitySchemes under their original names
+	tagNames    []string
+	tagDefined  map[string]bool
 }
 
 func (c *combiner) add(d Doc) error {
@@ -109,7 +137,7 @@ func (c *combiner) add(d Doc) error {
 	for _, n := range notes {
 		c.problems = append(c.problems, d.Name+": "+n)
 	}
-	s := &service{name: d.Name, prefix: c.prefix(d.Name), doc: doc, tagDefined: map[string]bool{}}
+	s := &service{name: d.Name, group: d.Group, prefix: c.prefix(d.Name), doc: doc, tagDefined: map[string]bool{}}
 	comps, _ := doc["components"].(map[string]any)
 	s.schemes, _ = comps["securitySchemes"].(map[string]any)
 	rewriteRefs(doc, s.prefix)
@@ -213,10 +241,15 @@ func (c *combiner) addOperation(s *service, key string, item map[string]any, met
 	summary := str(op["summary"])
 	clash := c.claim(route, method, s.name)
 	if clash != "" {
-		summary = strings.TrimSpace(summary + " ⚠ only listed here: same route as in " + clash)
+		summary = strings.TrimSpace(summary + " ⚠ only listed here: same route as " + clash)
 	}
-	fmt.Fprintf(&c.overview, "| %s | `%s` | %s | %s |\n", strings.ToUpper(method), c.cell.Replace(origin+route),
-		c.cell.Replace(summary), c.cell.Replace(describe(sec, hasSec, s.schemes)))
+	row := Route{
+		Service: s.name, Group: s.group, Method: strings.ToUpper(method), Route: origin + route,
+		Summary: str(op["summary"]), Security: describe(sec, hasSec, s.schemes), Clash: clash,
+	}
+	c.routes = append(c.routes, row)
+	fmt.Fprintf(&c.overview, "| %s | `%s` | %s | %s |\n", row.Method, c.cell.Replace(row.Route),
+		c.cell.Replace(summary), c.cell.Replace(row.Security))
 	if clash != "" {
 		return
 	}
@@ -249,14 +282,15 @@ func (c *combiner) addOperation(s *service, key string, item map[string]any, met
 
 // claim reserves route+method for a service. If another service has it (OpenAPI
 // paths carry no host, so the same path on two hosts clashes too), it records the
-// problem and returns that service.
+// problem and returns the path and service it clashes with. Paths that differ only in parameter
+// names (/link/{id}, /link/{lid}) are one path to OpenAPI and clash too, whatever the method.
 func (c *combiner) claim(route, method, name string) string {
 	blank := c.template.ReplaceAllString(route, "{}")
 	if first, seen := c.routeKey[blank]; seen && (first != route || c.owner[blank+" "+method] != "") {
-		other := cmp.Or(c.owner[blank+" "+method], c.owner[blank])
-		c.problems = append(c.problems, fmt.Sprintf("%s %s of %s: same route as in %s; listed in its table only",
-			strings.ToUpper(method), route, name, other))
-		return other
+		clash := "`" + first + "` in " + cmp.Or(c.owner[blank+" "+method], c.owner[blank])
+		c.problems = append(c.problems, fmt.Sprintf("%s %s of %s: same route as %s; listed in its table only",
+			strings.ToUpper(method), route, name, clash))
+		return clash
 	}
 	c.routeKey[blank] = route
 	c.owner[blank+" "+method] = name
