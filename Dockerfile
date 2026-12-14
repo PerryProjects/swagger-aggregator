@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 
-# PREBUILT=true takes the binaries and the web bundle from prebuilt/ instead of building them: CI builds them once for
-# all variants and platforms (job "build" in .github/workflows/ci.yml) and every image job only copies them. Layout:
-#   prebuilt/web/                           the web bundle (web/dist)
-#   prebuilt/<KUBERNETES>/<TARGETARCH>/     swagger-aggregator, swagger-aggregator-web (scripts/build-binaries.sh)
-# The default (false) builds everything here, e.g. for `docker compose build`. Both ways run scripts/build-binaries.sh.
+# PREBUILT=true takes the binaries and the web bundle from the build context instead of building them. Layout:
+#   $WEB_DIR/                       the web bundle (web/dist)
+#   $BIN_DIR/<os>/<arch>/           swagger-aggregator, swagger-aggregator-web
+# CI builds them once for all variants and platforms (job "build" in .github/workflows/ci.yml: prebuilt/web,
+# prebuilt/<KUBERNETES>/linux/<arch>), and so does GoReleaser for releases (.goreleaser.yaml: web/dist, linux/<arch>).
+# The default (false) builds everything here, e.g. for `docker compose build`.
 ARG PREBUILT=false
 
 # The build stages run on the build machine's platform ($BUILDPLATFORM) and cross-compile for the target: a multi-arch
@@ -25,7 +26,8 @@ ENV VITE_PRIMEVUE_LICENSE=$PRIMEVUE_LICENSE
 RUN bun run bundle
 
 FROM scratch AS web-true
-COPY prebuilt/web/ /src/web/dist/
+ARG WEB_DIR=prebuilt/web
+COPY ${WEB_DIR}/ /src/web/dist/
 
 FROM web-${PREBUILT} AS web
 
@@ -44,8 +46,9 @@ ARG KUBERNETES=true
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH KUBERNETES=$KUBERNETES sh scripts/build-binaries.sh /out
 
 FROM --platform=$BUILDPLATFORM alpine:3 AS build-true
-ARG TARGETARCH KUBERNETES=true
-COPY prebuilt/${KUBERNETES}/${TARGETARCH}/ /out/
+ARG TARGETPLATFORM KUBERNETES=true
+ARG BIN_DIR=prebuilt/${KUBERNETES}
+COPY ${BIN_DIR}/${TARGETPLATFORM}/ /out/
 # CI artifacts do not keep the executable bit.
 RUN chmod 0755 /out/swagger-aggregator /out/swagger-aggregator-web
 

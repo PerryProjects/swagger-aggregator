@@ -449,11 +449,25 @@ tested state of `main`, not a release), a `v1.2.3` tag gives `1.2.3` and `1.2` o
 (`sha-<short>` on GitHub, the short SHA on GitLab); the variant without Kubernetes support has the suffix `-docker` (`latest-docker`). The image name follows the repository:
 after renaming the repository, pull from the new name.
 
+**Releases (GitHub): automatic, from the commit messages.** After every push to `main` whose CI run passed,
+`.github/workflows/release.yml` asks `scripts/next-version.sh` for the next version, from the [conventional
+commits](https://www.conventionalcommits.org) since the last tag: `feat` → minor, `fix`/`perf` → patch, a breaking change (`feat!:` or a
+`BREAKING CHANGE:` footer) → major (minor while the version is `0.x`). `docs`, `ci`, `chore`, `test`, `refactor` and the like release
+nothing. With squash merges the pull request title is the commit message, so **the PR title decides the release**. If there is a new
+version, the job tags the commit CI tested and runs [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`): a GitHub release with a
+changelog grouped into features, fixes and other changes, and the versioned images `1.2.3` and `1.2` (`-docker` for the variant without
+Kubernetes). No binaries are attached: the images are the deliverables. The binaries report the tag as their version (Go records it from
+git). A tag pushed by hand (`git tag v1.3.0-rc.1 && git push origin v1.3.0-rc.1`) still releases that tag; a pre-release gets only its
+own image tag and is marked as a pre-release, and the automatic version ignores it. Pull requests that change the release setup run
+GoReleaser as a snapshot (built, not published). Try it locally with `goreleaser release --snapshot --clean` (Docker with buildx, Go, bun)
+and `sh scripts/next-version_test.sh`.
+
 On GitHub a `build` job compiles the binaries (with and without Kubernetes, amd64 and arm64, `scripts/build-binaries.sh`) and the web
 bundle once, natively and in parallel to the tests, and hands them to the image jobs as an artifact; the image build only copies them
 (`--build-arg PREBUILT=true`). Without that argument (`docker compose build`, GitLab) the Dockerfile builds everything itself, with the
 same script, cross-compiling instead of emulating arm64. The Go toolchain is set twice, `golang:1.27-alpine` in the Dockerfile and
-`go-version: "1.27"` in the build job: change both together. Neither pipeline has run yet: they were checked for valid YAML and by running
+`go-version: "1.27"` in the build and release jobs: change all together, and keep the Go flags of `scripts/build-binaries.sh` and
+`.goreleaser.yaml` the same. Neither pipeline has run yet: they were checked for valid YAML and by running
 their commands locally, not on a runner. Pin the lint version and the base images once you want reproducible builds.
 
 ## Authentication

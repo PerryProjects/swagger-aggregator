@@ -1,0 +1,97 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# Releases: a v* tag (.github/workflows/release.yml) gives a GitHub release with the changelog and the versioned images
+# (1.2.3, 1.2 and the same with -docker) on ghcr.io. No binaries are attached to the release. The images of main
+# (latest, main, sha-…) come from .github/workflows/ci.yml as before.
+# Try it without publishing: goreleaser release --snapshot --clean (needs Docker with buildx, Go and bun).
+version: 2
+project_name: swagger-aggregator
+
+before:
+  hooks:
+    # The web bundle for the images, without the PrimeVue licence key on purpose: the images are public.
+    - sh -c "cd web && bun install --frozen-lockfile && bun run bundle"
+
+# The same flags as scripts/build-binaries.sh (the Dockerfile and the CI images): change both together. The version comes
+# from the git tag (go build records it since Go 1.24), so the binaries report it without -X flags.
+builds:
+  - id: api
+    main: ./cmd/swagger-aggregator
+    binary: swagger-aggregator
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+  - id: api-docker # the API without Kubernetes support, for the -docker images
+    main: ./cmd/swagger-aggregator
+    binary: swagger-aggregator
+    tags: [nokubernetes]
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+  - id: web
+    main: ./cmd/swagger-aggregator-web
+    binary: swagger-aggregator-web
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: [-s -w]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+# The Dockerfile of the repository, in its PREBUILT mode: it only copies the binaries (linux/<arch>/ in the context) and
+# web/dist. One buildx run per image builds and pushes both platforms as one manifest list.
+dockers_v2:
+  - id: full
+    ids: [api, web]
+    images: ['ghcr.io/{{ envOrDefault "GITHUB_REPOSITORY" "perryprojects/swagger-aggregator" | tolower }}']
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}{{ .Major }}.{{ .Minor }}{{ end }}"
+    platforms: [linux/amd64, linux/arm64]
+    extra_files: [web/dist]
+    build_args: &build_args
+      PREBUILT: "true"
+      BIN_DIR: "."
+      WEB_DIR: web/dist
+    labels: &labels
+      org.opencontainers.image.title: "{{ .ProjectName }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.created: "{{ .Date }}"
+      org.opencontainers.image.source: "{{ .GitURL }}"
+    sbom: false
+  - id: docker
+    ids: [api-docker, web]
+    images: ['ghcr.io/{{ envOrDefault "GITHUB_REPOSITORY" "perryprojects/swagger-aggregator" | tolower }}']
+    tags:
+      - "{{ .Version }}-docker"
+      - "{{ if not .Prerelease }}{{ .Major }}.{{ .Minor }}-docker{{ end }}"
+    platforms: [linux/amd64, linux/arm64]
+    extra_files: [web/dist]
+    build_args: *build_args
+    labels: *labels
+    sbom: false
+
+# A release with the changelog only (no archives, no checksums): the deliverables are the images.
+release:
+  skip_upload: true
+  prerelease: auto # v1.2.0-rc.1 becomes a pre-release, and gets no 1.2 image tag (see above)
+checksum:
+  disable: true
+
+changelog:
+  sort: asc
+  groups:
+    - title: Features
+      regexp: '^.*?feat(\(.+\))??!?:.+$'
+      order: 0
+    - title: Fixes
+      regexp: '^.*?fix(\(.+\))??!?:.+$'
+      order: 1
+    - title: Other changes
+      order: 999
