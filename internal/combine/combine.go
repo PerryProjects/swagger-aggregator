@@ -102,9 +102,12 @@ type service struct {
 }
 
 func (c *combiner) add(d Doc) error {
-	doc, err := load(d.Spec)
+	doc, notes, err := load(d.Spec, c.unsafeName)
 	if err != nil {
 		return err
+	}
+	for _, n := range notes {
+		c.problems = append(c.problems, d.Name+": "+n)
 	}
 	s := &service{name: d.Name, prefix: c.prefix(d.Name), doc: doc, tagDefined: map[string]bool{}}
 	comps, _ := doc["components"].(map[string]any)
@@ -278,31 +281,114 @@ func httpMethods() []string {
 	return []string{"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 }
 
-// load decodes a prepared spec; Swagger 2.0 is converted to OpenAPI 3.
-func load(spec []byte) (map[string]any, error) {
-	var head struct {
-		Swagger string `json:"swagger"`
+// load decodes a prepared spec; Swagger 2.0 is converted to OpenAPI 3. It also
+// returns notes on what had to be patched to get there.
+func load(spec []byte, unsafeName *regexp.Regexp) (map[string]any, []string, error) {
+	doc, err := decode(spec)
+	if err != nil || doc["swagger"] != "2.0" {
+		return doc, nil, err
 	}
-	if json.Unmarshal(spec, &head) == nil && head.Swagger == "2.0" {
-		var v2 openapi2.T
-		if err := json.Unmarshal(spec, &v2); err != nil {
-			return nil, fmt.Errorf("reading Swagger 2.0: %w", err)
-		}
-		v3, err := openapi2conv.ToV3(&v2)
-		if err != nil {
-			return nil, fmt.Errorf("converting Swagger 2.0: %w", err)
-		}
-		if spec, err = json.Marshal(v3); err != nil {
-			return nil, err
-		}
+	notes := safeV2Names(doc, unsafeName)
+	if spec, err = json.Marshal(doc); err != nil {
+		return nil, nil, err
 	}
+	var v2 openapi2.T
+	if err = json.Unmarshal(spec, &v2); err != nil {
+		return nil, nil, fmt.Errorf("reading Swagger 2.0: %w", err)
+	}
+	v3, err := openapi2conv.ToV3(&v2)
+	if err != nil {
+		return nil, nil, fmt.Errorf("converting Swagger 2.0: %w", err)
+	}
+	if spec, err = json.Marshal(v3); err != nil {
+		return nil, nil, err
+	}
+	doc, err = decode(spec)
+	return doc, notes, err
+}
+
+func decode(spec []byte) (map[string]any, error) {
 	var doc map[string]any
 	dec := json.NewDecoder(bytes.NewReader(spec))
 	dec.UseNumber()
-	if err := dec.Decode(&doc); err != nil {
-		return nil, err
+	return doc, dec.Decode(&doc)
+}
+
+// safeV2Names renames definitions, parameters and responses whose names the conversion cannot
+// resolve as a JSON pointer (generic types like "List[example.com/lib/Item]") and rewrites the
+// refs to them. A ref to nothing becomes an empty schema, so it costs only itself, not the service.
+func safeV2Names(doc map[string]any, unsafeName *regexp.Regexp) []string {
+	targets := map[string]string{} // "definitions/<name as written>" -> "definitions/<safe name>"
+	for _, sec := range []string{"definitions", "parameters", "responses"} {
+		m, _ := doc[sec].(map[string]any)
+		for _, name := range sortedKeys(m) {
+			base := unsafeName.ReplaceAllString(name, "_")
+			safe := base
+			for i := 2; safe != name && m[safe] != nil; i++ {
+				safe = fmt.Sprintf("%s%d", base, i)
+			}
+			m[safe] = m[name]
+			if safe != name {
+				delete(m, name)
+			}
+			targets[sec+"/"+name] = sec + "/" + safe
+		}
 	}
-	return doc, nil
+	var notes []string
+	seen := map[string]bool{}
+	walkRefs(doc, func(owner map[string]any, ref string) {
+		if to, known := v2Target(ref, targets); known {
+			owner["$ref"] = to
+			return
+		}
+		delete(owner, "$ref")
+		if !seen[ref] {
+			seen[ref] = true
+			notes = append(notes, fmt.Sprintf("$ref %q points nowhere, left empty", ref))
+		}
+	})
+	return notes
+}
+
+// v2Target maps a local ref into one of the renamed sections; any other ref is returned as is.
+func v2Target(ref string, targets map[string]string) (string, bool) {
+	rest, local := strings.CutPrefix(ref, "#/")
+	sec, raw, hasName := strings.Cut(rest, "/")
+	if !local || !hasName || (sec != "definitions" && sec != "parameters" && sec != "responses") {
+		return ref, true
+	}
+	name := raw
+	if u, err := url.PathUnescape(raw); err == nil {
+		name = u
+	}
+	name = strings.NewReplacer("~1", "/", "~0", "~").Replace(name)
+	// The name may itself contain "/" (unescaped), or the ref point into the entry: longest match wins.
+	for n := name; ; {
+		if to, ok := targets[sec+"/"+n]; ok {
+			return "#/" + to + name[len(n):], true
+		}
+		i := strings.LastIndex(n, "/")
+		if i < 0 {
+			return ref, false
+		}
+		n = n[:i]
+	}
+}
+
+func walkRefs(v any, f func(owner map[string]any, ref string)) {
+	switch t := v.(type) {
+	case map[string]any:
+		if ref, ok := t["$ref"].(string); ok {
+			f(t, ref)
+		}
+		for _, e := range t {
+			walkRefs(e, f)
+		}
+	case []any:
+		for _, e := range t {
+			walkRefs(e, f)
+		}
+	}
 }
 
 // split turns the first server URL into origin ("https://host", "" for a

@@ -200,7 +200,9 @@ OpenAPI 3.1 document, also served as a file at `GET /api/combined-spec` (for gen
 - **Security per operation.** What the spec declares (`security`, inherited top-level security copied onto each operation, OAuth scopes).
   The introduction is a table per service of every route and its security. This is what the services *declare*, not what Traefik
   middlewares in front of them enforce.
-- **Swagger 2.0** specs are converted to OpenAPI 3 ([kin-openapi](https://github.com/getkin/kin-openapi)).
+- **Swagger 2.0** specs are converted to OpenAPI 3 ([kin-openapi](https://github.com/getkin/kin-openapi)). Definition names that are no
+  valid JSON pointer (generic types like `List[example.com/lib/Item]` from swag) get `_` for the odd characters
+  (`List_example.com_lib_Item_`); a `$ref` to nothing is left empty (schema or parameter without content) and named under *Not included*.
 - **Name clashes:** component names, security scheme names and operationIds get the service name as prefix (`orders_Item`), tags become
   `orders › items` and are grouped per service. OpenAPI paths carry no host, so the same path + method in two services clashes even on
   different hosts (`a.example.com/items`, `b.example.com/items`); putting the host into the path would make code samples and "Try it"
