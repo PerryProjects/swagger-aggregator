@@ -564,9 +564,40 @@ stateless, the official Go SDK). It is **read-only**: it cannot call the documen
 Clients send `Authorization: Bearer <token>`; the token is `SWAGGER_AGGREGATOR_WEB_MCP_TOKEN` (at least 32 characters, e.g.
 `openssl rand -base64 32`) and is **required**. `/mcp` sits outside the session login on purpose (assistants cannot do a browser login),
 so treat the token like a password: whoever has it can read all specs. It is one shared token (no per-user tokens, no rate limit; put
-that in the reverse proxy). Specs can be sensitive: they go to whatever model the client uses. Example client entry (Claude Code):
+that in the reverse proxy). Specs can be sensitive: they go to whatever model the client uses. The server was tested with the Go SDK client
+and with curl.
+
+**Claude Code** (untested here):
 `claude mcp add --transport http swagger-aggregator https://docs.example.com/mcp --header "Authorization: Bearer <token>"`
-(untested here; the server was tested with the Go SDK client and with curl).
+
+**GitHub Copilot in VS Code:** put this into `.vscode/mcp.json` (this workspace) or into the user MCP configuration (*MCP: Open User
+Configuration*), with your URL instead of `https://docs.example.com`. VS Code asks for the token once and stores it encrypted, so it is not
+in the file:
+
+```json
+{
+  "inputs": [
+    {
+      "type": "promptString",
+      "id": "swagger-aggregator-mcp-token",
+      "description": "Swagger Aggregator MCP bearer token",
+      "password": true
+    }
+  ],
+  "servers": {
+    "swagger-aggregator": {
+      "type": "http",
+      "url": "https://docs.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:swagger-aggregator-mcp-token}"
+      }
+    }
+  }
+}
+```
+
+Then start the server in the file (*Start* above the entry, or *MCP: List Servers*) and use the tools in Copilot Chat's **agent mode**.
+Do not commit a `.vscode/mcp.json` with the token written into it.
 
 ## Security
 
