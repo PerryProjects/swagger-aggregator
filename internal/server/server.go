@@ -14,6 +14,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -66,6 +67,7 @@ type Server struct {
 	cfg   Config
 	proxy *httputil.ReverseProxy
 	snap  snapshotter
+	boot  string // part of the combined-spec ETag: a new version may merge the same specs differently
 }
 
 // New creates a Server.
@@ -79,7 +81,7 @@ func New(cfg Config) *Server {
 	if cfg.MaxProxyBody <= 0 {
 		cfg.MaxProxyBody = defaultMaxProxyBody
 	}
-	s := &Server{cfg: cfg, snap: snapshotter{store: cfg.Store}}
+	s := &Server{cfg: cfg, snap: snapshotter{store: cfg.Store}, boot: strconv.FormatInt(time.Now().UnixNano(), 36)}
 	s.proxy = s.newReverseProxy()
 	return s
 }
@@ -143,7 +145,8 @@ func (s *Server) spec(w http.ResponseWriter, r *http.Request) {
 }
 
 // combined serves all specs merged into one document (see package combine), in the UI's order:
-// group, order, name. The ETag covers the spec hashes only, so status flips do not refetch it.
+// group, order, name. The ETag covers the spec hashes and the server start, so status flips do not
+// refetch it, but an update does (a cached result of an older version would hide its fixes).
 // ponytail: merged on every 200; cache per ETag if it ever shows up in profiles.
 func (s *Server) combined(w http.ResponseWriter, r *http.Request) {
 	list := s.cfg.Store.List()
@@ -151,6 +154,7 @@ func (s *Server) combined(w http.ResponseWriter, r *http.Request) {
 		return cmp.Or(strings.Compare(a.Group, b.Group), cmp.Compare(a.Order, b.Order), strings.Compare(a.Name, b.Name))
 	})
 	h := sha256.New()
+	fmt.Fprintln(h, s.boot)
 	docs := make([]combine.Doc, 0, len(list))
 	for _, svc := range list {
 		spec, hash, found := s.cfg.Store.Spec(svc.Name)

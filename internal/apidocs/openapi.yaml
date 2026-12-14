@@ -120,7 +120,7 @@ paths:
         are converted to OpenAPI 3. Component names, security scheme names and operationIds get the service name as prefix;
         tags become `<service> › <tag>`, grouped per service with `x-tagGroups`. `info.description` is a Markdown overview of
         every route and its security, and lists what was left out: a route + method that a service before it already has (also on another
-        host, since paths carry none; such a route stays in the table, marked ⚠), or a spec that cannot be read. The `ETag` changes when any spec changes.
+        host, since paths carry none; such a route stays in the table, marked ⚠), or a spec that cannot be read. The `ETag` changes when any spec changes or the server restarts.
       security: [{}, {cookieAuth: []}]
       parameters:
         - name: If-None-Match
