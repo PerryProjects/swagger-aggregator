@@ -209,7 +209,7 @@ OpenAPI 3.1 document, also served as a file at `GET /api/combined-spec` (for gen
   call a wrong URL. The first service keeps the operation; the other's route stays in its table with its real URL and security, marked
   ⚠, and is named under *Not included*, as is a spec that cannot be read.
 - **Limits:** the document says `openapi: 3.1.1` but carries 3.0 schemas unchanged (`nullable` etc.); Scalar renders both, strict validators
-  may complain. `$ref`s to other files and path items that are a `$ref` are not resolved. It is merged on every request (cheap `304` while no spec changed).
+  may complain. `$ref`s to other files and path items that are a `$ref` are not resolved. It is merged on every request (cheap `304` while no spec changed and the server did not restart).
 
 ## Build your own frontend
 

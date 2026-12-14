@@ -146,6 +146,13 @@ func TestSpecEndpoint(t *testing.T) {
 	if c := get("/api/combined-spec", all.Header().Get("ETag")).Code; c != http.StatusNotModified {
 		t.Fatalf("combined etag revalidation: %d", c)
 	}
+	restarted := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/combined-spec", nil)
+	req.Header.Set("If-None-Match", all.Header().Get("ETag"))
+	newAPI(reg, 0).ServeHTTP(restarted, req)
+	if restarted.Code != http.StatusOK {
+		t.Fatalf("combined etag must change with a restart (new version): %d", restarted.Code)
+	}
 	reg.SetSpec("c1", []byte(`{"openapi":"3.0.1"}`))
 	if c := get("/api/combined-spec", all.Header().Get("ETag")).Code; c != http.StatusOK {
 		t.Fatalf("combined etag must change with a spec: %d", c)
