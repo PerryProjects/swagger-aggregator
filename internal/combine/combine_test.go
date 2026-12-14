@@ -22,7 +22,7 @@ const orders = `{"openapi":"3.0.3","info":{"title":"Orders","version":"1"},
 const inventory = `{"swagger":"2.0","info":{"title":"Inventory","version":"2"},"basePath":"/api/proxy/abc",
  "securityDefinitions":{"oauth":{"type":"oauth2","flow":"implicit","authorizationUrl":"https://auth/x","scopes":{"read":"r"}}},
  "definitions":{"Item":{"type":"object"}},
- "paths":{"/health":{"get":{"security":[{"oauth":["read"]}],"responses":{"200":{"description":"ok","schema":{"$ref":"#/definitions/Item"}}}}}}}`
+ "paths":{"/health":{"get":{"description":"Liveness","deprecated":true,"security":[{"oauth":["read"]}],"responses":{"200":{"description":"ok","schema":{"$ref":"#/definitions/Item"}}}}}}}`
 
 // Same path as orders on another host: OpenAPI paths carry no host, so it must not
 // overwrite orders, and still shows up in the overview table with its real URL.
@@ -190,6 +190,9 @@ func TestRoutes(t *testing.T) {
 		"shop|orders|GET|https://api.example.com/orders/items/{id}|bearer (bearer)|",
 		"|inventory|GET|/api/proxy/abc/health|oauth (oauth2): read|",
 		"|clash|GET|https://other.example.com/orders/items/{itemId}|key|`/orders/items/{id}` in orders",
+	}
+	if r := routes[2]; r.Description != "Liveness" || !r.Deprecated {
+		t.Errorf("inventory health: description %q, deprecated %v", r.Description, r.Deprecated)
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("routes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))

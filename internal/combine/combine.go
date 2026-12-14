@@ -68,8 +68,10 @@ type Route struct {
 	Group   string `json:"group,omitempty"`
 	Method  string `json:"method"`
 	// Route is the public URL (server origin + path prefix + spec path), or the proxy path without a server-url.
-	Route   string `json:"route"`
-	Summary string `json:"summary,omitempty"`
+	Route       string `json:"route"`
+	Summary     string `json:"summary,omitempty"`
+	Description string `json:"description,omitempty"`
+	Deprecated  bool   `json:"deprecated,omitempty"`
 	// Security as in the overview: "none declared", "none (public)", or the alternatives ("or") of
 	// schemes needed together ("+"), each with its type and OAuth scopes, e.g. "oauth (oauth2): read, write".
 	Security string `json:"security"`
@@ -245,7 +247,8 @@ func (c *combiner) addOperation(s *service, key string, item map[string]any, met
 	}
 	row := Route{
 		Service: s.name, Group: s.group, Method: strings.ToUpper(method), Route: origin + route,
-		Summary: str(op["summary"]), Security: describe(sec, hasSec, s.schemes), Clash: clash,
+		Summary: str(op["summary"]), Description: str(op["description"]), Deprecated: op["deprecated"] == true,
+		Security: describe(sec, hasSec, s.schemes), Clash: clash,
 	}
 	c.routes = append(c.routes, row)
 	fmt.Fprintf(&c.overview, "| %s | `%s` | %s | %s |\n", row.Method, c.cell.Replace(row.Route),
