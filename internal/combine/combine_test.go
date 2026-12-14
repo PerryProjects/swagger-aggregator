@@ -140,3 +140,35 @@ func TestCombine(t *testing.T) {
 		}
 	}
 }
+
+// Generic Go types as swag names them: "/" and "[" in definition names break the
+// JSON-pointer resolution of the Swagger 2.0 conversion. A ref to nothing must not
+// cost the whole service either.
+func TestCombineOddSwaggerNames(t *testing.T) {
+	t.Parallel()
+	spec := `{"swagger":"2.0","info":{"title":"Odd","version":"1"},"basePath":"/odd",
+	 "definitions":{"List[x.com/lib/Item]":{"type":"array","items":{"$ref":"#/definitions/Item"}},"Item":{"type":"object"},
+	  "Box":{"type":"object","properties":{"in":{"$ref":"#/definitions/List%5Bx.com%2Flib%2FItem%5D"}}}},
+	 "paths":{"/list":{"get":{"responses":{"200":{"description":"ok","schema":{"$ref":"#/definitions/List[x.com/lib/Item]"}}}}},
+	  "/box":{"get":{"responses":{"200":{"description":"ok","schema":{"$ref":"#/definitions/Box"}},
+	   "404":{"description":"gone","schema":{"$ref":"#/definitions/"}}}}}}}`
+	out, err := combine.Combine([]combine.Doc{{Name: "odd", Spec: []byte(spec)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{
+		`"/odd/list":`,
+		`"/odd/box":`,
+		`"$ref":"#/components/schemas/odd_List_x.com_lib_Item_"`,
+		`"odd_List_x.com_lib_Item_":{`,
+		`odd: $ref \"#/definitions/\" points nowhere, left empty`,
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("output lacks %s:\n%s", want, s)
+		}
+	}
+	if strings.Contains(s, "left out") {
+		t.Errorf("service left out:\n%s", s)
+	}
+}
