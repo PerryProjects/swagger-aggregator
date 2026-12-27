@@ -10,7 +10,7 @@ ARG PREBUILT=false
 # The build stages run on the build machine's platform ($BUILDPLATFORM) and cross-compile for the target: a multi-arch
 # build then needs no emulation (QEMU made the arm64 Go build take ~19 min instead of ~3). The web bundle is the same for
 # every platform and is built once.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4-alpine AS web-false
+FROM --platform=$BUILDPLATFORM oven/bun:1.5-alpine AS web-false
 WORKDIR /src/web
 COPY web/package.json web/bun.lock ./
 RUN bun install --frozen-lockfile
